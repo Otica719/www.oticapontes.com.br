@@ -106,6 +106,7 @@ label.chk input{width:22px;height:22px;accent-color:#151515}
 .meters span{border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:13px;color:var(--muted)}
 .skinrow{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}
 .sw{width:64px;height:64px;border-radius:12px;border:1px solid var(--line);flex:none}
+.tryctl{margin-top:12px}.tryctl .pick{margin:8px 0}.tryctl .pick button{min-height:40px;padding:0 12px}
 .seg{display:inline-flex;border:1px solid var(--ink);border-radius:999px;overflow:hidden;margin:4px 8px 4px 0}
 .seg button{border:0;background:transparent;font:500 14px var(--f);min-height:44px;padding:0 16px;cursor:pointer;color:var(--ink)}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
@@ -264,6 +265,10 @@ footer a{display:inline-flex;align-items:center;min-height:44px}
    <p class="lead">O óculos é a parte do seu rosto que você escolhe. Aqui está o que combina com as suas proporções e com a imagem que você quer passar.</p>
    <div class="res">
     <div><div class="snap"><canvas id="snap"></canvas></div>
+     <div class="tryctl noprint" id="tryCtl" hidden>
+      <div class="seg" id="segTry" role="group" aria-label="Ver foto"><button type="button" data-v="sem" aria-pressed="false">Sem armação</button><button type="button" data-v="com" aria-pressed="true">Com armação</button></div>
+      <p class="note">Simulação ilustrativa do formato no rosto. A escolha da armação, com o tamanho e a cor certos, é feita pessoalmente na loja.</p>
+     </div>
      <p class="note noprint">Foto usada só nesta análise, no seu aparelho. Ela não é enviada nem guardada.</p></div>
     <div>
      <div class="card">
@@ -426,6 +431,7 @@ var stream=null,facing="user";
 var cv=$("cv"),ctx=cv.getContext("2d"),dpr=Math.max(1,window.devicePixelRatio||1);
 var S=1; // px da imagem -> css
 var R=null; // resultado
+var E=null,snapBox=null,tryMode="com",tryColor=null,tryTok=0,frameCache={};
 var wantIntent=null,userDepth=null,userTone=null,wantColors={},wantShape=null,catalog=[];
 
 /* ================= NAVEGAÇÃO ================= */
@@ -466,7 +472,7 @@ function setSource(img){
   var w=img.videoWidth||img.naturalWidth||img.width,h=img.videoHeight||img.naturalHeight||img.height,m=Math.max(w,h),k=m>1600?1600/m:1;
   src=document.createElement("canvas");src.width=Math.round(w*k);src.height=Math.round(h*k);
   src.getContext("2d").drawImage(img,0,0,src.width,src.height);
-  defaults();show("s2");layout();draw();buildLegend();
+  E=null;defaults();show("s2");layout();draw();buildLegend();
   $("autoStat").innerHTML="Arraste cada ponto até o lugar certo. Toque no ponto para selecioná-lo e use as setas para o ajuste fino.";
   tryAuto();
   $("s2").scrollIntoView({behavior:"smooth",block:"start"});
@@ -563,7 +569,9 @@ function tryAuto(){
     return f.detectSingleFace(src,new f.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:.4})).withFaceLandmarks();
   }).then(function(r){
     if(!r){st.innerHTML="Não achei o rosto automaticamente. <b>Ajuste os pontos com o dedo.</b>";return}
-    var m=mapLandmarks(r.landmarks.positions);
+    var pp=r.landmarks.positions,av=function(a,b){var x=0,y=0,n=b-a+1;for(var i=a;i<=b;i++){x+=pp[i].x;y+=pp[i].y}return[x/n,y/n]};
+    E={l:av(36,41),r:av(42,47)};
+    var m=mapLandmarks(pp);
     Object.keys(m).forEach(function(k){P[k]=clamp(m[k])});draw();
     st.innerHTML="<b>Pontos posicionados automaticamente.</b> Confira e ajuste o que precisar, principalmente o topo da testa.";
   }).catch(function(){st.innerHTML="Detecção automática indisponível agora. <b>Ajuste os pontos com o dedo</b>: arraste cada ponto até o lugar certo."});
@@ -626,7 +634,50 @@ function renderSnap(){
   var T=P.T,C=P.C,pad=.22,xs=[P.FL[0],P.FR[0],P.ZL[0],P.ZR[0],P.JL[0],P.JR[0]],cx=(Math.min.apply(null,xs)+Math.max.apply(null,xs))/2,
   hh=dist(T,C)*(1+pad*2),ww=hh*.8,x0=Math.max(0,cx-ww/2),y0=Math.max(0,T[1]-dist(T,C)*pad);ww=Math.min(ww,src.width-x0);hh=Math.min(hh,src.height-y0);
   var c=$("snap");c.width=Math.round(ww);c.height=Math.round(hh);c.getContext("2d").drawImage(src,x0,y0,ww,hh,0,0,ww,hh);
+  snapBox={x0:x0,y0:y0,w:ww,h:hh};updateTry();
 }
+/* ================= PROVADOR 2D ================= */
+var REAL={"gatinho":{"f":"prov-gatinho.png","w":697,"h":235,"lx":178.5,"rx":521.5,"cy":113.8},"hexagonal":{"f":"prov-hexagonal.png","w":580,"h":187,"lx":146.7,"rx":431.5,"cy":90.7},"quadrado":{"f":"prov-quadrado.png","w":694,"h":235,"lx":182.2,"rx":514.6,"cy":116.4},"redondo":{"f":"prov-redondo.png","w":706,"h":249,"lx":181.2,"rx":525.1,"cy":120.0},"retangular":{"f":"prov-retangular.png","w":661,"h":178,"lx":164.0,"rx":496.0,"cy":94.9},"clubmaster":{"f":"prov-clubmaster.png","w":734,"h":226,"lx":182.9,"rx":550.1,"cy":123.6}};
+var realCache={};
+function realImg(k,cb){
+  var d=REAL[k];if(!d)return cb(null,null);
+  if(realCache[k])return cb(realCache[k],d);
+  var im=new Image();im.onload=function(){realCache[k]=im;cb(im,d)};im.onerror=function(){cb(null,null)};
+  im.src=d.f;
+}
+function eyesNow(){
+  var e;
+  if(E)e=E;
+  else{
+    var T=P.T,C=P.C,L=dist(T,C),ax=(C[0]-T[0])/L,ay=(C[1]-T[1])/L,px=-ay,py=ax;
+    var wc=Math.abs((P.ZR[0]-P.ZL[0])*px+(P.ZR[1]-P.ZL[1])*py),cx=T[0]+ax*L*.40,cy=T[1]+ay*L*.40;
+    e={l:[cx+px*wc*.23,cy+py*wc*.23],r:[cx-px*wc*.23,cy-py*wc*.23]};
+  }
+  return e.l[0]<=e.r[0]?e:{l:e.r,r:e.l};
+}
+function drawTry(){
+  var c=$("snap"),b=snapBox;if(!b||!src)return;
+  var x=c.getContext("2d");x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,c.width,c.height);x.drawImage(src,b.x0,b.y0,b.w,b.h,0,0,b.w,b.h);
+  if(!wantShape||tryMode!=="com")return;
+  var tok=++tryTok;
+  realImg(wantShape,function(img,d){
+    if(!img||tok!==tryTok)return;
+    var e=eyesNow(),ipd=dist(e.l,e.r),m=null;try{m=measure()}catch(_){}
+    var wc=m&&m.Wc?m.Wc:ipd*2.15,
+      sc=((ipd*1.08)/(d.rx-d.lx)+(wc*.98)/d.w)/2,
+      mx=(e.l[0]+e.r[0])/2-b.x0,my=(e.l[1]+e.r[1])/2-b.y0,ang=Math.atan2(e.r[1]-e.l[1],e.r[0]-e.l[0]);
+    x.save();x.translate(mx,my);x.rotate(ang);x.scale(sc,sc);x.translate(-(d.lx+d.rx)/2,-d.cy);
+    x.shadowColor="rgba(0,0,0,.30)";x.shadowBlur=4*sc;x.shadowOffsetY=2*sc;
+    x.drawImage(img,0,0);x.restore();
+  });
+}
+function updateTry(){
+  var on=!!(wantShape&&REAL[wantShape]);$("tryCtl").hidden=!on;
+  if(!on){drawTry();return}
+  Array.prototype.forEach.call($("segTry").querySelectorAll("button"),function(b){b.setAttribute("aria-pressed",String(b.getAttribute("data-v")===tryMode))});
+  drawTry();
+}
+$("segTry").addEventListener("click",function(e){var b=e.target.closest("button[data-v]");if(!b)return;tryMode=b.getAttribute("data-v");updateTry()});
 function shapeSVG(k){
   /* aro (preenchido) + lente translúcida + ponte com plaquetas + hastes. Lente esquerda: x 13..49; direita = espelho em x=60 */
   var D={
@@ -634,8 +685,8 @@ function shapeSVG(k){
    oval:'<ellipse cx="31" cy="22" rx="17" ry="12.500"/>',
    quadrado:'<rect x="14" y="9" width="34" height="26" rx="4.500"/>',
    retangular:'<rect x="14" y="12" width="34" height="20" rx="3.500"/>',
-   aviador:'<path d="M15 11H47C48 24 41 34 31 34S14 24 14 14C14 12 14.500 11 15 11Z"/>',
-   gatinho:'<path d="M13 11 46 14C48 14.500 48.500 16 48 19 46 28 40 34 30 33 20 32 15 25 13 11Z"/>',
+   aviador:'<path d="M15 9.500C14 9.500 13.500 10.500 13.500 12.500C13.500 25 21 34 31 34S48.500 25 48.500 12.500C48.500 10.500 48 9.500 47 9.500Z"/>',
+   gatinho:'<path d="M11.500 7 46 13C48 13.400 48.700 15 48.200 18 46.600 28 40 34 30 33.500 20 33 14.500 26 11.500 7Z"/>',
    clubmaster:'<path d="M15 12H47C47 25 41 33 31 33S15 25 15 12Z"/>',
    hexagonal:'<path d="M20 9H42L49 22 42 35H20L13 22Z"/>'
   }[k];if(!D)return'';
@@ -659,7 +710,7 @@ function renderShapes(){
   $("pickShapes").onclick=function(e){var b=e.target.closest("button[data-k]");if(!b)return;var k=b.getAttribute("data-k");wantShape=(wantShape===k)?null:k;
     $("saysShape").innerHTML=wantShape?"<b>"+FSHAPES[wantShape].n+":</b> "+FSHAPES[wantShape].s:"";
     Array.prototype.forEach.call($("pickShapes").querySelectorAll("button"),function(x){x.setAttribute("aria-pressed",String(wantShape===x.getAttribute("data-k")))});
-    renderWant();renderFrames()};
+    if(wantShape)tryMode="com";renderWant();renderFrames();updateTry()};
   $("saysShape").innerHTML=wantShape?"<b>"+FSHAPES[wantShape].n+":</b> "+FSHAPES[wantShape].s:"";
   $("saysShape").style.display=wantShape?"":"none";
   $("avoidTxt").innerHTML=S_.a.length?"<b style='color:var(--ink)'>Evitar neste rosto:</b> "+S_.a.map(function(k){return FSHAPES[k].n}).join(", ")+". Os marcados como “Indicado” combinam melhor com as proporções deste rosto.":"<b style='color:var(--ink)'>Nenhum formato precisa ser evitado neste rosto.</b> O cuidado é com o tamanho: armações grandes demais escondem as proporções naturais.";
@@ -752,7 +803,7 @@ $("bNew").addEventListener("click",function(){R=null;src=null;show("s1");$("s1")
 show("s1");
 
 /* expõe para teste */
-window.__vis={classify:classify,mapLandmarks:mapLandmarks,skinClass:skinClass,P:P,measure:measure};
+window.__vis={demo:function(im,shape,eyes,mode){src=im;E=eyes;wantShape=shape;tryMode=mode||"com";var w=im.width,h=im.height;var c=$("snap");c.width=w;c.height=h;snapBox={x0:0,y0:0,w:w,h:h};updateTry()},setEyes:function(v){E=v},classify:classify,mapLandmarks:mapLandmarks,skinClass:skinClass,P:P,measure:measure};
 })();
 </script>
 <style>
