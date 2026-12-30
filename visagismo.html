@@ -420,6 +420,8 @@ var HD=[ // pontos
  {k:"ZR",l:"Maçã do rosto (dir.)",c:"#2ecc71",g:"z"},
  {k:"JL",l:"Mandíbula (esq.)",c:"#c15cff",g:"j"},
  {k:"JR",l:"Mandíbula (dir.)",c:"#c15cff",g:"j"},
+ {k:"EL",l:"Olho (esq. da foto)",c:"#00e5c0",g:"e"},
+ {k:"ER",l:"Olho (dir. da foto)",c:"#00e5c0",g:"e"},
  {k:"S1",l:"Pele (bochecha esq.)",c:"#ff4d6d",g:"s"},
  {k:"S2",l:"Pele (bochecha dir.)",c:"#ff4d6d",g:"s"},
  {k:"K1",l:"Cartão: ponta esq.",c:"#ffd23f",g:"k"},
@@ -472,7 +474,7 @@ function setSource(img){
   var w=img.videoWidth||img.naturalWidth||img.width,h=img.videoHeight||img.naturalHeight||img.height,m=Math.max(w,h),k=m>1600?1600/m:1;
   src=document.createElement("canvas");src.width=Math.round(w*k);src.height=Math.round(h*k);
   src.getContext("2d").drawImage(img,0,0,src.width,src.height);
-  E=null;defaults();show("s2");layout();draw();buildLegend();
+  E=null;OUT=null;defaults();show("s2");layout();draw();buildLegend();
   $("autoStat").innerHTML="Arraste cada ponto até o lugar certo. Toque no ponto para selecioná-lo e use as setas para o ajuste fino.";
   tryAuto();
   $("s2").scrollIntoView({behavior:"smooth",block:"start"});
@@ -486,7 +488,13 @@ function defaults(){
   P.JL=[cx-wc*.40,sc(.80)];P.JR=[cx+wc*.40,sc(.80)];
   P.S1=[cx-wc*.30,sc(.60)];P.S2=[cx+wc*.30,sc(.60)];
   P.K1=[cx-W*.18,H*.93];P.K2=[cx+W*.18,H*.93];
+  var g=eyeGuess();P.EL=g.l;P.ER=g.r;
   sel="T";
+}
+function eyeGuess(){
+  var T=P.T,C=P.C,L=dist(T,C),ax=(C[0]-T[0])/L,ay=(C[1]-T[1])/L,px=-ay,py=ax;
+  var wc=Math.abs((P.ZR[0]-P.ZL[0])*px+(P.ZR[1]-P.ZL[1])*py),cx=T[0]+ax*L*.40,cy=T[1]+ay*L*.40;
+  return {l:[cx+px*wc*.23,cy+py*wc*.23],r:[cx-px*wc*.23,cy-py*wc*.23]};
 }
 function layout(){
   if(!src)return;
@@ -501,7 +509,13 @@ function draw(){
   if(!src)return;var W=cv.width,H=cv.height,s=S*dpr;
   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);ctx.drawImage(src,0,0,W,H);
   function ln(a,b,col,dash){if(!P[a]||!P[b])return;ctx.beginPath();ctx.moveTo(P[a][0]*s,P[a][1]*s);ctx.lineTo(P[b][0]*s,P[b][1]*s);ctx.strokeStyle=col;ctx.lineWidth=1.5*dpr;ctx.setLineDash(dash?[6*dpr,5*dpr]:[]);ctx.stroke();ctx.setLineDash([])}
-  ln("T","C","rgba(0,183,255,.9)",true);ln("FL","FR","rgba(255,138,0,.9)");ln("ZL","ZR","rgba(46,204,113,.9)");ln("JL","JR","rgba(193,92,255,.9)");
+  ln("T","C","rgba(0,183,255,.9)",true);ln("FL","FR","rgba(255,138,0,.9)");ln("ZL","ZR","rgba(46,204,113,.9)");ln("JL","JR","rgba(193,92,255,.9)");ln("EL","ER","rgba(0,229,192,.95)");
+  if(OUT&&P.FL&&P.FR&&P.T){ /* contorno do rosto traçado automaticamente: mandíbula (detectada) + testa */
+    ctx.beginPath();OUT.forEach(function(p,i){i?ctx.lineTo(p[0]*s,p[1]*s):ctx.moveTo(p[0]*s,p[1]*s)});
+    var a=OUT[16],b=OUT[0];ctx.bezierCurveTo(P.FR[0]*s,(P.FR[1]-(P.FR[1]-P.T[1])*.2)*s,P.T[0]*s+(P.FR[0]-P.T[0])*s*.6,P.T[1]*s,P.T[0]*s,P.T[1]*s);
+    ctx.bezierCurveTo(P.T[0]*s-(P.T[0]-P.FL[0])*s*.6,P.T[1]*s,P.FL[0]*s,(P.FL[1]-(P.FL[1]-P.T[1])*.2)*s,b[0]*s,b[1]*s);
+    ctx.strokeStyle="rgba(255,255,255,.95)";ctx.lineWidth=2.5*dpr;ctx.stroke();ctx.strokeStyle="rgba(0,183,255,.9)";ctx.lineWidth=1.2*dpr;ctx.stroke();
+  }
   if($("useCard").checked)ln("K1","K2","rgba(255,210,63,.95)");
   HD.forEach(function(h){
     if(!visible(h))return;var p=P[h.k];if(!p)return;
@@ -512,7 +526,7 @@ function draw(){
   });
 }
 function buildLegend(){
-  var kinds={face:["Topo da testa e queixo","#00b7ff"],f:["Têmporas","#ff8a00"],z:["Maçãs do rosto","#2ecc71"],j:["Mandíbula","#c15cff"],s:["Pele (bochechas)","#ff4d6d"],k:["Cartão","#ffd23f"]};
+  var kinds={face:["Topo da testa e queixo","#00b7ff"],f:["Têmporas","#ff8a00"],z:["Maçãs do rosto","#2ecc71"],j:["Mandíbula","#c15cff"],s:["Pele (bochechas)","#ff4d6d"],e:["Olhos (posição do óculos)","#00e5c0"],k:["Cartão","#ffd23f"]};
   var out=[];Object.keys(kinds).forEach(function(k){if(k==="k"&&!$("useCard").checked)return;out.push('<span><i style="background:'+kinds[k][1]+'"></i>'+kinds[k][0]+'</span>')});
   $("legend").innerHTML=out.join("");
 }
@@ -535,19 +549,55 @@ $("bRedo").addEventListener("click",function(){src=null;show("s1");$("s1").scrol
 
 /* ================= DETECÇÃO AUTOMÁTICA (opcional) ================= */
 var FA="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/";
-var faReady=null;
+var faReady=null,faCpu=false,OUT=null;
 function loadFA(){
   if(faReady)return faReady;
   faReady=new Promise(function(ok,no){
-    var t=setTimeout(function(){no("tempo")},20000);
-    var s=document.createElement("script");s.src=FA+"dist/face-api.js";
-    s.onload=function(){
-      var f=window.faceapi;if(!f){clearTimeout(t);return no("lib")}
-      Promise.all([f.nets.tinyFaceDetector.loadFromUri(FA+"model/"),f.nets.faceLandmark68Net.loadFromUri(FA+"model/")]).then(function(){clearTimeout(t);ok(f)},function(er){clearTimeout(t);no(er)});
-    };
-    s.onerror=function(){clearTimeout(t);no("rede")};document.head.appendChild(s);
+    var bases=["/fa/",FA],i=0;
+    function tryBase(){
+      if(i>=bases.length)return no("rede");
+      var base=bases[i++],done=false,t=setTimeout(function(){fail()},30000);
+      function fail(){if(done)return;done=true;clearTimeout(t);tryBase()}
+      var s=document.createElement("script");s.src=base===FA?FA+"dist/face-api.js":base+"face-api.js";
+      s.onload=function(){
+        var f=window.faceapi;if(!f)return fail();
+        var mb=base===FA?FA+"model/":base+"models/";
+        Promise.all([f.nets.tinyFaceDetector.loadFromUri(mb),f.nets.faceLandmark68Net.loadFromUri(mb)]).then(function(){if(done)return;done=true;clearTimeout(t);ok(f)},function(){fail()});
+      };
+      s.onerror=fail;document.head.appendChild(s);
+    }
+    tryBase();
   });
   return faReady;
+}
+function detectOn(f,input,sizes){
+  var i=0;
+  function next(){
+    if(i>=sizes.length)return Promise.resolve(null);
+    var sz=sizes[i++];
+    return f.detectSingleFace(input,new f.TinyFaceDetectorOptions({inputSize:sz,scoreThreshold:.3})).withFaceLandmarks().then(function(r){return (r&&plausible(r))?r:next()});
+  }
+  return next();
+}
+/* descarta marcações absurdas: os dois olhos precisam estar dentro do rosto detectado, com distância coerente */
+function plausible(r){
+  try{
+    var pp=r.landmarks.positions,bx=r.detection.box,av=function(a,b){var x=0,y=0,n=b-a+1;for(var i=a;i<=b;i++){x+=pp[i].x;y+=pp[i].y}return[x/n,y/n]};
+    var l=av(36,41),e=av(42,47),d=Math.hypot(e[0]-l[0],e[1]-l[1]),tilt=Math.abs(Math.atan2(e[1]-l[1],e[0]-l[0])*180/Math.PI);
+    var inb=function(p){return p[0]>bx.x-bx.width*.05&&p[0]<bx.x+bx.width*1.05&&p[1]>bx.y&&p[1]<bx.y+bx.height};
+    var jaw=Math.hypot(pp[16].x-pp[0].x,pp[16].y-pp[0].y);
+    return inb(l)&&inb(e)&&d/jaw>.30&&d/jaw<.62&&tilt<35&&Math.abs(pp[27].x-(l[0]+e[0])/2)<d*.25&&pp[8].y>Math.max(l[1],e[1])+d*.9;
+  }catch(_){return true}
+}
+function detectFace(f){
+  /* 1) com margem em volta da foto (o detector acerta mais quando o rosto não ocupa a imagem toda) 2) foto original */
+  var pad=Math.round(Math.max(src.width,src.height)*.35),c=document.createElement("canvas");
+  c.width=src.width+2*pad;c.height=src.height+2*pad;
+  var x=c.getContext("2d");x.fillStyle="#808080";x.fillRect(0,0,c.width,c.height);x.drawImage(src,pad,pad);
+  return detectOn(f,c,[416,320,512,224]).then(function(r2){
+    if(r2)return {landmarks:{positions:r2.landmarks.positions.map(function(p){return{x:p.x-pad,y:p.y-pad}})}};
+    return detectOn(f,src,[320,416,224,512]);
+  });
 }
 /* converte 68 pontos em pontos do visagismo (testável) */
 function mapLandmarks(L){
@@ -564,17 +614,23 @@ function mapLandmarks(L){
   return out;
 }
 function tryAuto(){
-  var st=$("autoStat");st.innerHTML="Procurando o rosto automaticamente…";
+  var st=$("autoStat"),mine=src;st.innerHTML="Procurando o rosto automaticamente…";
   loadFA().then(function(f){
-    return f.detectSingleFace(src,new f.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:.4})).withFaceLandmarks();
+    return detectFace(f).catch(function(err){
+      if(!faCpu&&f.tf&&f.tf.setBackend){faCpu=true;return f.tf.setBackend("cpu").then(function(){return f.tf.ready()}).then(function(){return detectFace(f)})}
+      throw err;
+    });
   }).then(function(r){
-    if(!r){st.innerHTML="Não achei o rosto automaticamente. <b>Ajuste os pontos com o dedo.</b>";return}
+    if(src!==mine)return;
+    if(!r){st.innerHTML="Não achei o rosto automaticamente. <b>Arraste os pontos com o dedo, principalmente os dois pontos verde-água dos olhos</b>, que definem onde a armação fica.";return}
     var pp=r.landmarks.positions,av=function(a,b){var x=0,y=0,n=b-a+1;for(var i=a;i<=b;i++){x+=pp[i].x;y+=pp[i].y}return[x/n,y/n]};
-    E={l:av(36,41),r:av(42,47)};
+    var le=av(36,41),re=av(42,47);E={l:le,r:re};
+    OUT=pp.slice(0,17).map(function(p){return[p.x,p.y]});
     var m=mapLandmarks(pp);
-    Object.keys(m).forEach(function(k){P[k]=clamp(m[k])});draw();
-    st.innerHTML="<b>Pontos posicionados automaticamente.</b> Confira e ajuste o que precisar, principalmente o topo da testa.";
-  }).catch(function(){st.innerHTML="Detecção automática indisponível agora. <b>Ajuste os pontos com o dedo</b>: arraste cada ponto até o lugar certo."});
+    Object.keys(m).forEach(function(k){P[k]=clamp(m[k])});
+    P.EL=clamp(le[0]<=re[0]?le:re);P.ER=clamp(le[0]<=re[0]?re:le);draw();
+    st.innerHTML="<b>Pontos posicionados automaticamente.</b> Confira e ajuste o que precisar, principalmente o topo da testa e os pontos verde-água dos olhos.";
+  }).catch(function(){if(src!==mine)return;st.innerHTML="Detecção automática indisponível agora. <b>Ajuste os pontos com o dedo</b>: arraste cada ponto até o lugar certo, incluindo os dois pontos verde-água dos olhos."});
 }
 
 /* ================= CÁLCULO ================= */
@@ -646,13 +702,7 @@ function realImg(k,cb){
   im.src=d.f;
 }
 function eyesNow(){
-  var e;
-  if(E)e=E;
-  else{
-    var T=P.T,C=P.C,L=dist(T,C),ax=(C[0]-T[0])/L,ay=(C[1]-T[1])/L,px=-ay,py=ax;
-    var wc=Math.abs((P.ZR[0]-P.ZL[0])*px+(P.ZR[1]-P.ZL[1])*py),cx=T[0]+ax*L*.40,cy=T[1]+ay*L*.40;
-    e={l:[cx+px*wc*.23,cy+py*wc*.23],r:[cx-px*wc*.23,cy-py*wc*.23]};
-  }
+  var e=(P.EL&&P.ER)?{l:P.EL,r:P.ER}:eyeGuess();
   return e.l[0]<=e.r[0]?e:{l:e.r,r:e.l};
 }
 function drawTry(){
