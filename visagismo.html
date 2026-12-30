@@ -648,16 +648,13 @@ function measure(){
   if($("useCard").checked){var cp=dist(P.K1,P.K2);if(cp>30)m.mm=85.6/cp}
   return m;
 }
-function classify(r,f,j){
-  if(f<0.86&&j<0.82&&r<1.55)return"diamante";
-  if(f>=0.90&&j<0.76)return"coracao";
-  if(j>=0.93&&f<0.90)return"triangular";
-  if(r>=1.45)return j>=0.82?"retangular":"oval";
-  if(r<1.22)return j>=0.84?"quadrado":"redondo";
-  if(j>=0.88&&f>=0.88)return"quadrado";
-  return"oval";
-}
-/* cor da pele: mediana RGB em janelas ao redor dos pontos de pele */
+/* Classificação por proximidade: compara as 3 proporções do rosto (comprimento/largura, testa/maçãs, mandíbula/maçãs)
+   com o perfil típico de cada formato e escolhe o mais próximo. Não depende de limites rígidos, então pequenas
+   diferenças de marcação não trocam o resultado. */
+var PROTO={oval:[1.50,.88,.78],redondo:[1.12,.90,.82],quadrado:[1.22,.95,.95],retangular:[1.68,.93,.90],coracao:[1.40,1.00,.68],triangular:[1.35,.80,.98],diamante:[1.42,.78,.70]};
+var PW=[.16,.055,.065],lastRank=[];
+function rankShapes(r,f,j){var v=[r,f,j];return Object.keys(PROTO).map(function(k){var p=PROTO[k],d=0;for(var i=0;i<3;i++){var x=(v[i]-p[i])/PW[i];d+=x*x}return{k:k,d:Math.sqrt(d)}}).sort(function(a,b){return a.d-b.d})}
+function classify(r,f,j){lastRank=rankShapes(r,f,j);return lastRank[0].k}
 function sampleSkin(){
   var out=[],rad=Math.max(6,Math.round(src.width*.012)),c=src.getContext("2d");
   ["S1","S2"].forEach(function(k){
@@ -686,7 +683,9 @@ function hex(rgb){return"#"+rgb.map(function(v){return("0"+v.toString(16)).slice
 $("bCalc").addEventListener("click",function(){
   var m=measure();if(!m){$("autoStat").innerHTML="<b style='color:#b24'>Confira os pontos:</b> o topo da testa e o queixo estão muito próximos ou a largura está inválida.";return}
   var rgb=sampleSkin(),sk=rgb?skinClass(rgb):null;
-  R={m:m,shape:classify(m.r,m.f,m.j),rgb:rgb,sk:sk};userDepth=sk?sk.depth:"medio";userTone=sk?sk.tone:"neutro";wantColors={};wantShape=null;wantIntent=null;
+  R={m:m,shape:classify(m.r,m.f,m.j),rank:lastRank,rgb:rgb,sk:sk};userDepth=sk?sk.depth:"medio";userTone=sk?sk.tone:"neutro";wantColors={};wantIntent=null;tryMode="com";
+  /* já mostra a primeira armação indicada para este rosto, encaixada nos olhos */
+  wantShape=(SHAPES[R.shape].y.filter(function(k){return REAL[k]})[0])||null;
   renderSnap();renderResult();show("s3");$("s3").scrollIntoView({behavior:"smooth",block:"start"});
 });
 function renderSnap(){
@@ -777,7 +776,9 @@ function renderWant(){
 }
 function renderResult(){
   var S_=SHAPES[R.shape],m=R.m;
-  $("rShape").textContent=S_.n;$("rShapeTxt").textContent=S_.t+" "+S_.tip;
+  $("rShape").textContent=S_.n;
+  var near=(R.rank&&R.rank[1]&&R.rank[1].d-R.rank[0].d<.8)?" Suas proporções também têm traços de "+SHAPES[R.rank[1].k].n.toLowerCase()+", então as armações indicadas para os dois formatos combinam.":"";
+  $("rShapeTxt").textContent=S_.t+" "+S_.tip+near;
   var me=['Comprimento / largura: '+m.r.toFixed(2).replace(".",","),'Testa / maçãs: '+m.f.toFixed(2).replace(".",","),'Mandíbula / maçãs: '+m.j.toFixed(2).replace(".",",")];
   if(m.mm){var wt=m.Wf*m.mm;me.push("Largura das têmporas: "+wt.toFixed(0)+" mm");R.tempMM=wt}else R.tempMM=null;
   $("rMeters").innerHTML=me.map(function(t){return"<span>"+t+"</span>"}).join("");
