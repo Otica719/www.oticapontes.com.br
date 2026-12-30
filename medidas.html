@@ -384,9 +384,11 @@ body{background:#ffffff}
     <div class="cerr" id="camErr" hidden><p id="camErrT"></p></div>
   </div>
   <p class="camtext" style="padding-top:10px">Quem ajuda segura o celular a cerca de 70 cm. Encaixe o rosto no contorno, o cartão na testa e olhe para a lente de trás. A foto só é liberada com a linha e o aviso em verde.</p>
+  <p class="camtext" id="flashNote" style="padding-top:8px" hidden>Este navegador não deixa ligar o flash pelo site. Para captar o reflexo da córnea, tire a foto com a câmera do próprio celular, com o flash ligado, e use "Escolher da galeria".</p>
   <div class="camctl">
     <button class="pill" id="camTimer" type="button" aria-pressed="true">Temporizador 5 s</button>
     <button class="shutter" id="camShot" type="button" aria-label="Tirar foto"></button>
+    <button class="pill" id="camFlash" type="button" aria-pressed="false" hidden>Flash desligado</button>
     <button class="pill" id="camFlip" type="button" hidden>Virar câmera</button>
     <button class="pill" id="camCal" type="button" hidden>Calibrar 70 cm</button>
   </div>
@@ -548,12 +550,20 @@ $("btnShare").addEventListener("click",function(){
 });
 
 /* ---- câmera dentro da página ---- */
-function stopStream(){if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}}
+var torchOn=false;
+function stopStream(){if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}torchOn=false;setFlashUI(false,false)}
+function setFlashUI(show,on){var b=$("camFlash");if(!b)return;b.hidden=!show;b.setAttribute("aria-pressed",String(!!on));b.textContent=on?"Flash ligado":"Flash desligado"}
+function setupTorch(s){
+  var tr=s.getVideoTracks()[0],caps=null;
+  try{caps=tr&&tr.getCapabilities?tr.getCapabilities():null}catch(e){}
+  var can=!!(caps&&caps.torch)&&facing==="environment";
+  setFlashUI(can,false);$("flashNote").hidden=!(facing==="environment"&&!can);
+}
 function camErr(t){$("camErrT").textContent=t;$("camErr").hidden=false}
 function startStream(){
   stopStream();$("camErr").hidden=true;
   navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:1920},height:{ideal:1920}},audio:false}).then(function(s){
-    stream=s;var v=$("vid");v.srcObject=s;v.classList.toggle("mirror",facing==="user");return v.play().then(startDetect);
+    stream=s;var v=$("vid");v.srcObject=s;v.classList.toggle("mirror",facing==="user");return v.play().then(function(){setupTorch(s);startDetect()});
   }).catch(function(e){
     camErr(e&&e.name==="NotAllowedError"?"A câmera foi bloqueada. Permita o acesso à câmera nas configurações do navegador, ou use o botão \"Escolher da galeria\".":"Não foi possível abrir a câmera neste aparelho. Use o botão \"Escolher da galeria\".");
   });
@@ -566,6 +576,10 @@ function closeCam(){stopDetect();cancelCount();stopStream();$("cam").hidden=true
 $("btnCam").addEventListener("click",openCam);
 $("camClose").addEventListener("click",closeCam);
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!$("cam").hidden)closeCam()});
+$("camFlash").addEventListener("click",function(){
+  var tr=stream&&stream.getVideoTracks()[0];if(!tr)return;var want=!torchOn;
+  tr.applyConstraints({advanced:[{torch:want}]}).then(function(){torchOn=want;setFlashUI(true,want)}).catch(function(){setFlashUI(false,false);$("flashNote").hidden=false});
+});
 $("camFlip").addEventListener("click",function(){facing=facing==="user"?"environment":"user";startStream()});
 $("camTimer").addEventListener("click",function(){timerOn=!timerOn;$("camTimer").setAttribute("aria-pressed",String(timerOn));$("camTimer").textContent=timerOn?"Temporizador 5 s":"Sem temporizador"});
 function cancelCount(){if(counting){clearInterval(counting);counting=null}$("count").hidden=true;$("camShot").classList.remove("busy")}
