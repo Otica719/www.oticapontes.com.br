@@ -79,6 +79,10 @@ header::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-ins
 .cam{position:relative;width:100%;max-width:640px;margin:0 auto 14px;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:3/4}
 .cam video{width:100%;height:100%;object-fit:cover;display:block}
 .cam video.mir{transform:scaleX(-1)}
+.gpills{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 auto 10px;max-width:640px}
+.gpills span{font-size:13px;padding:5px 10px;border-radius:99px;border:1px solid var(--line);background:#fff;color:var(--muted)}
+.gpills span.ok{border-color:#1f7a4d;color:#1f7a4d;background:#eef8f2}.gpills span.no{border-color:#b24;color:#b24;background:#fdf0f3}
+#bShot:disabled{opacity:.45;cursor:not-allowed}
 .cam .hline{position:absolute;left:19%;right:19%;top:41%;border-top:2px solid rgba(0,229,192,.85);pointer-events:none}
 .cam .oval{position:absolute;left:50%;top:50%;width:62%;height:78%;transform:translate(-50%,-50%);border:3px dashed rgba(255,255,255,.9);border-radius:50%;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
 .cam .msg{position:absolute;left:0;right:0;bottom:10px;text-align:center;color:#fff;font-size:13px;text-shadow:0 1px 3px #000}
@@ -237,6 +241,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px}
     <li>Encaixe o rosto dentro do oval, do alto da testa ao queixo.</li>
    </ul>
    <div class="cam" id="cam" hidden><video id="vid" playsinline muted autoplay></video><div class="oval"></div><div class="hline"></div><div class="msg" id="camMsg"></div></div>
+   <div class="gpills" id="gPills" hidden></div>
    <div class="row">
     <button class="btn solid" id="bCam" type="button">Abrir câmera</button>
     <button class="btn" id="bShot" type="button" hidden>Capturar</button>
@@ -269,7 +274,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px}
     <div><div class="snap"><canvas id="snap"></canvas></div>
      <div class="tryctl noprint" id="tryCtl" hidden>
       <div class="seg" id="segTry" role="group" aria-label="Ver foto"><button type="button" data-v="sem" aria-pressed="false">Sem armação</button><button type="button" data-v="com" aria-pressed="true">Com armação</button></div>
-      <p class="note">Simulação ilustrativa do formato no rosto. A escolha da armação, com o tamanho e a cor certos, é feita pessoalmente na loja. <span style="opacity:.55">Versão v3 · 29/12</span></p>
+      <p class="note">Simulação ilustrativa do formato no rosto. A escolha da armação, com o tamanho e a cor certos, é feita pessoalmente na loja. <span style="opacity:.55">Versão v4 · 29/12</span></p>
      </div>
      <p class="note noprint">Foto usada só nesta análise, no seu aparelho. Ela não é enviada nem guardada.</p></div>
     <div>
@@ -447,15 +452,46 @@ if(location.hash==="#iniciar"||location.hash==="#tool"){setTimeout(openTool,50)}
 
 /* ================= CÂMERA ================= */
 function camMsg(t){$("camStat").textContent=t||""}
-function stopCam(){if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}$("cam").hidden=true;$("bShot").hidden=true;$("bFlip").hidden=true;$("bCam").hidden=false;}
+function stopCam(){stopGuide();if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}$("cam").hidden=true;$("bShot").hidden=true;$("bFlip").hidden=true;$("bCam").hidden=false;}
 function startCam(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){camMsg("Este navegador não abriu a câmera. Use “Escolher foto”.");return}
   stopCam();
   navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:1080},height:{ideal:1440}},audio:false}).then(function(s){
     stream=s;var v=$("vid");v.srcObject=s;v.classList.toggle("mir",facing==="user");v.play&&v.play();
     $("cam").hidden=false;$("bShot").hidden=false;$("bFlip").hidden=false;$("bCam").hidden=true;
-    $("camMsg").textContent="Rosto reto no oval, olhos na linha verde-água, e toque em Capturar";camMsg("");
+    $("camMsg").textContent="Rosto reto no oval, olhos na linha verde-água";camMsg("");startGuide();
   }).catch(function(){camMsg("Não consegui abrir a câmera. Permita o acesso à câmera ou use “Escolher foto”.")});
+}
+/* ===== guia ao vivo: distância (40–55 cm), cabeça reta, de frente e centralizado; só libera a foto quando tudo estiver certo ===== */
+var gT=null,gOk=0,gBusy=false,GFOV=69,GFACE=135,GMIN=35,GMAX=60;
+function stopGuide(){if(gT){clearInterval(gT);gT=null}gBusy=false;gOk=0;var p=$("gPills");if(p)p.hidden=true;var b=$("bShot");if(b)b.disabled=false}
+function startGuide(){
+  stopGuide();var b=$("bShot");b.disabled=true;$("gPills").hidden=false;$("gPills").innerHTML='<span>Preparando o guia…</span>';
+  var tm=setTimeout(function(){if(stream&&b.disabled&&!gT){b.disabled=false;$("gPills").innerHTML='<span>Guia automático indisponível. Mantenha cerca de 45 cm, a cabeça reta e o celular na altura dos olhos.</span>'}},15000);
+  loadFA().then(function(f){
+    clearTimeout(tm);if(!stream)return;
+    gT=setInterval(function(){
+      var v=$("vid");if(gBusy||!stream||!v.videoWidth)return;gBusy=true;
+      f.detectSingleFace(v,new f.TinyFaceDetectorOptions({inputSize:224,scoreThreshold:.4})).withFaceLandmarks().then(function(r){
+        gBusy=false;if(!stream)return;guideCheck(r,v)
+      }).catch(function(){gBusy=false});
+    },350);
+  },function(){clearTimeout(tm);if(stream){b.disabled=false;$("gPills").innerHTML='<span>Guia automático indisponível. Mantenha cerca de 45 cm, a cabeça reta e o celular na altura dos olhos.</span>'}});
+}
+function guideCheck(r,v){
+  var P_=$("gPills"),b=$("bShot");
+  if(!r){gOk=0;b.disabled=true;P_.innerHTML='<span class="no">Rosto não encontrado</span>';return}
+  var pp=r.landmarks.positions,vw=v.videoWidth,vh=v.videoHeight,mir=(facing==="user");
+  var jaw=Math.hypot(pp[15].x-pp[1].x,pp[15].y-pp[1].y),k=2*Math.tan(GFOV*Math.PI/360)*vw/Math.max(vw,vh);
+  var d=GFACE/((jaw/vw)*k)/10;
+  var le=[0,0],re=[0,0],i;for(i=36;i<=41;i++){le[0]+=pp[i].x/6;le[1]+=pp[i].y/6}for(i=42;i<=47;i++){re[0]+=pp[i].x/6;re[1]+=pp[i].y/6}
+  var tilt=Math.abs(Math.atan2(re[1]-le[1],re[0]-le[0])*180/Math.PI),ey=(le[1]+re[1])/2/vh,cxm=(pp[27].x/vw);
+  var yaw=Math.abs(pp[30].x-(pp[0].x+pp[16].x)/2)/Math.hypot(pp[16].x-pp[0].x,pp[16].y-pp[0].y);
+  var okD=d>=GMIN&&d<=GMAX,okT=tilt<3,okC=Math.abs(cxm-.5)<.12&&ey>.30&&ey<.52,okY=yaw<.07;
+  var pill=function(ok,t){return'<span class="'+(ok?"ok":"no")+'">'+t+'</span>'};
+  var dt=okD?"Distância ≈ "+Math.round(d)+" cm":(d<GMIN?"Muito perto ("+Math.round(d)+" cm): afaste":"Muito longe ("+Math.round(d)+" cm): aproxime");
+  P_.innerHTML=pill(okD,dt)+pill(okT,okT?"Cabeça reta":"Cabeça inclinada")+pill(okY,okY?"De frente":"Olhe de frente")+pill(okC,okC?"Centralizado":"Centralize os olhos na linha");
+  if(okD&&okT&&okY&&okC){gOk++;if(gOk>=3)b.disabled=false}else{gOk=0;b.disabled=true}
 }
 $("bCam").addEventListener("click",startCam);
 $("bFlip").addEventListener("click",function(){facing=facing==="user"?"environment":"user";startCam()});
