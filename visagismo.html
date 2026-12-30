@@ -78,6 +78,8 @@ header::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-ins
 .row{display:flex;gap:12px;flex-wrap:wrap}
 .cam{position:relative;width:100%;max-width:640px;margin:0 auto 14px;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:3/4}
 .cam video{width:100%;height:100%;object-fit:cover;display:block}
+.cam video.mir{transform:scaleX(-1)}
+.cam .hline{position:absolute;left:19%;right:19%;top:41%;border-top:2px solid rgba(0,229,192,.85);pointer-events:none}
 .cam .oval{position:absolute;left:50%;top:50%;width:62%;height:78%;transform:translate(-50%,-50%);border:3px dashed rgba(255,255,255,.9);border-radius:50%;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
 .cam .msg{position:absolute;left:0;right:0;bottom:10px;text-align:center;color:#fff;font-size:13px;text-shadow:0 1px 3px #000}
 .stage{position:relative;width:100%;max-width:720px;margin:0 auto}
@@ -234,7 +236,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px}
     <li>Luz de frente, sem sombra, com a câmera na altura dos olhos.</li>
     <li>Encaixe o rosto dentro do oval, do alto da testa ao queixo.</li>
    </ul>
-   <div class="cam" id="cam" hidden><video id="vid" playsinline muted autoplay></video><div class="oval"></div><div class="msg" id="camMsg"></div></div>
+   <div class="cam" id="cam" hidden><video id="vid" playsinline muted autoplay></video><div class="oval"></div><div class="hline"></div><div class="msg" id="camMsg"></div></div>
    <div class="row">
     <button class="btn solid" id="bCam" type="button">Abrir câmera</button>
     <button class="btn" id="bShot" type="button" hidden>Capturar</button>
@@ -449,17 +451,23 @@ function stopCam(){if(stream){stream.getTracks().forEach(function(t){t.stop()});
 function startCam(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){camMsg("Este navegador não abriu a câmera. Use “Escolher foto”.");return}
   stopCam();
-  navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:1920},height:{ideal:1440}},audio:false}).then(function(s){
-    stream=s;var v=$("vid");v.srcObject=s;v.play&&v.play();
+  navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:1080},height:{ideal:1440}},audio:false}).then(function(s){
+    stream=s;var v=$("vid");v.srcObject=s;v.classList.toggle("mir",facing==="user");v.play&&v.play();
     $("cam").hidden=false;$("bShot").hidden=false;$("bFlip").hidden=false;$("bCam").hidden=true;
-    $("camMsg").textContent="Encaixe o rosto no oval e toque em Capturar";camMsg("");
+    $("camMsg").textContent="Rosto reto no oval, olhos na linha verde-água, e toque em Capturar";camMsg("");
   }).catch(function(){camMsg("Não consegui abrir a câmera. Permita o acesso à câmera ou use “Escolher foto”.")});
 }
 $("bCam").addEventListener("click",startCam);
 $("bFlip").addEventListener("click",function(){facing=facing==="user"?"environment":"user";startCam()});
 $("bShot").addEventListener("click",function(){
   var v=$("vid");if(!v.videoWidth)return;
-  var c=document.createElement("canvas");c.width=v.videoWidth;c.height=v.videoHeight;c.getContext("2d").drawImage(v,0,0);
+  /* captura exatamente o que aparece na tela (recorte 3:4) e, na selfie, espelhado como no preview */
+  var vw=v.videoWidth,vh=v.videoHeight,ar=3/4,sw=vw,sh=vh,sx=0,sy=0;
+  if(vw/vh>ar){sw=vh*ar;sx=(vw-sw)/2}else{sh=vw/ar;sy=(vh-sh)/2}
+  var k=Math.min(1,1600/Math.max(sw,sh)),c=document.createElement("canvas");c.width=Math.round(sw*k);c.height=Math.round(sh*k);
+  var cx=c.getContext("2d");
+  if(facing==="user"){cx.translate(c.width,0);cx.scale(-1,1)}
+  cx.drawImage(v,sx,sy,sw,sh,0,0,c.width,c.height);
   stopCam();setSource(c);
 });
 $("file").addEventListener("change",function(e){
@@ -629,7 +637,8 @@ function tryAuto(){
     var m=mapLandmarks(pp);
     Object.keys(m).forEach(function(k){P[k]=clamp(m[k])});
     P.EL=clamp(le[0]<=re[0]?le:re);P.ER=clamp(le[0]<=re[0]?re:le);draw();
-    st.innerHTML="<b>Pontos posicionados automaticamente.</b> Confira e ajuste o que precisar, principalmente o topo da testa e os pontos verde-água dos olhos.";
+    var tilt=Math.atan2(re[1]-le[1],re[0]-le[0])*180/Math.PI;if(le[0]>re[0])tilt=Math.atan2(le[1]-re[1],le[0]-re[0])*180/Math.PI;
+    st.innerHTML="<b>Pontos posicionados automaticamente.</b> Confira e ajuste o que precisar, principalmente o topo da testa e os pontos verde-água dos olhos."+(Math.abs(tilt)>4?" <b style='color:#b24'>A cabeça está inclinada ("+Math.abs(tilt).toFixed(0)+"°).</b> Para um resultado mais fiel, toque em “Refazer foto” e mantenha a cabeça reta, olhando para a câmera.":"");
   }).catch(function(){if(src!==mine)return;st.innerHTML="Detecção automática indisponível agora. <b>Ajuste os pontos com o dedo</b>: arraste cada ponto até o lugar certo, incluindo os dois pontos verde-água dos olhos."});
 }
 
